@@ -9,6 +9,7 @@ Scripts pour construire et valider le corpus juridique marocain de Juria.
 | Script | Description |
 |--------|-------------|
 | `test-sgg-ajax.py` | Valide l'endpoint Ajax SGG (BO FR/AR/ECI) avec token frais |
+| `inspect-mcp-db.py` | Stats + recherche FTS sur la base `@ansvar/moroccan-law-mcp` |
 
 ## Usage rapide
 
@@ -18,6 +19,11 @@ python3 scripts/corpus-ingest/test-sgg-ajax.py
 
 # Test + téléchargement du dernier BO FR
 python3 scripts/corpus-ingest/test-sgg-ajax.py --download
+
+# Base articles structurés (61k articles)
+npm install @ansvar/moroccan-law-mcp
+python3 scripts/corpus-ingest/inspect-mcp-db.py
+python3 scripts/corpus-ingest/inspect-mcp-db.py --search "contrat"
 ```
 
 ## Prochaines étapes (à implémenter)
