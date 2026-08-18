@@ -33,7 +33,7 @@ Ce guide recense **toutes les sources officielles**, **les méthodes d'acquisiti
 | **P1** | Office des Changes | `oc.gov.ma/fr/reglementations` | Circulaires PDF | ✅ Validé |
 | **P1** | ACAPS | `acaps.ma/fr/reglementation` | ~45 PDF assurance/prévoyance | ✅ Validé |
 | **P1** | `@ansvar/moroccan-law-mcp` | npm package | 61 351 articles / 3 946 textes | ✅ Validé |
-| **P2** | Marsad Nissa | `marsadnissa.ma` | Décisions tribunaux (droits femmes) | ✅ Partiel |
+| **P1** | jurisprudence.ma | `www.jurisprudence.ma` | **24 817** décisions (toutes juridictions) | ✅ REST WP validé — **ToS usage perso** |
 | **P2** | DGSSI | `dgssi.gov.ma` | Lois numériques/cyber | ⚠️ Redir. |
 | **P2** | Juriscassation CSPJ | `juriscassation.cspj.ma` | Portail live | ⚠️ Bloqué IP (backup HF) |
 | **P3** | DGI | `tax.gov.ma` | CGI + circulaires fiscales | ❌ WAF 403 |
@@ -265,6 +265,59 @@ Endpoints documentés par [juriscassation-api](https://github.com/slapash/jurisc
 | `/Decisions/GetArret?encryptedId=...` | GET | Téléchargement PDF |
 
 > **Piège :** certains environnements subissent `Connection reset` (filtrage IP). Utiliser HF en backup, ou scraper depuis un serveur au Maroc.
+
+### Option C — jurisprudence.ma (Cabinet Bassamat / Laraqui)
+
+Portail **privé gratuit** (fondé 2006, avocates Bassamat Fassi-Fihri et Zineb Laraqui). **Sélection éditoriale** bilingue, **toutes juridictions** (Cassation, cours d’appel, TPI, commerce), avec résumés FR + texte intégral souvent AR.
+
+**Ce n’est pas une source officielle.** Les CGU imposent un **usage personnel** et interdisent l’exploitation commerciale sans autorisation écrite. `robots.txt` interdit `/wp-json/`. Pour Juria : **partenariat / licence**, pas un crawl massif.
+
+#### Tests (2026-08-18)
+
+| Élément | Résultat |
+|---------|----------|
+| Site | HTTP 200 WordPress |
+| Custom post type | `mbp_decision` |
+| REST | `GET /wp-json/wp/v2/mbp_decision` **répond sans auth** |
+| Sitemap | 25 fichiers `mbp_decision-sitemap*.xml` |
+| Volume indexé | **24 817** décisions |
+| Export PDF `?pdf={id}` | **403 Forbidden** |
+| Pagination REST | OK (`page=50` testé) |
+| Recherche REST `?search=contrat` | OK |
+
+#### Endpoint
+
+```
+GET https://www.jurisprudence.ma/wp-json/wp/v2/mbp_decision?per_page=20&page=1
+GET https://www.jurisprudence.ma/wp-json/wp/v2/mbp_decision?search=contrat&per_page=5
+GET https://www.jurisprudence.ma/wp-json/wp/v2/mbp_decision?order=asc&orderby=date
+```
+
+Champs ACF observés sur une décision récente :
+
+| Champ | Contenu observé |
+|-------|-----------------|
+| `juridiction` | ex. `Cour d'appel de commerce` |
+| `ville` | Casablanca |
+| `numero_de_decision` | `2895/2026` |
+| `date_de_decision` | `20260623` |
+| `numero_de_dossier` | `2026/8201/2075` |
+| `type_de_decision` | Arrêt / Jugement / Ordonnance |
+| `themes` / `sous_theme` | IDs taxonomie |
+| `resume_en_francais` | Abstract HTML (~2 Ko) |
+| `version_arabe_de_la_decision` | Texte intégral HTML (jusqu’à ~200 Ko) |
+| `version_francaise_de_la_decisin` | souvent vide (typo dans le nom de champ) |
+| `fichier_de_la_decision` | souvent `null` |
+
+Échantillon : 20 plus anciennes (dates de décision 1987–2007) = Cassation + CA + TPI + CA commerce. 20 plus récentes (2026) = surtout CA commerce.
+
+#### Pourquoi c’est stratégique pour Juria
+
+Le dataset HuggingFace = **Cassation seulement**. jurisprudence.ma comble exactement le trou **cours d’appel / TPI / commerce**, avec **abstracts FR** (utilisables pour RAG francophone).
+
+#### Contrainte juridique (à ne pas contourner)
+
+CGU : « Usage à titre personnel » ; reproduction / exploitation commerciale **sans autorisation écrite** interdite. Contacter les éditrices pour un accord d’indexation. En attendant : **ne pas ingérer en masse** dans Juria.
 
 ---
 
@@ -530,7 +583,7 @@ rows = conn.execute("""
 | **Grands codes** | **~75 %** (via MCP 61k articles AR) | Version FR incomplète ; codes sectoriels mineurs |
 | **Structuration article-level** | **~60 %** (MCP) + extraction PDF possible | Versionnement ; graphe citations ; alignement AR↔FR |
 | **Jurisprudence Cassation** | **~70 %** (29k arrêts HF) | Portail live ; arrêts récents post-dataset |
-| **Jurisprudence lower courts** | **~2 %** (Marsad Nissa niche) | Cours d'appel, TPI, admin, constit. |
+| **Jurisprudence lower courts** | **~2 %** légalement (Marsad) ; **24 817** sur jurisprudence.ma (licence) | CA / TPI / commerce sans accord éditeur |
 | **Fiscal (DGI)** | **~10 %** (via BO indirect) | CGI consolidé, circulaires NC 717+ |
 | **Assurance (ACAPS)** | **~80 %** (45 PDF) | Veille circulaires récentes |
 | **Finance (AMMC/BAM/OC)** | **~85 %** (recueils consolidés) | Textes post-recueil |
@@ -685,7 +738,8 @@ Quand on reprend le corpus sur Juria :
 - [ ] Peupler `legal_texts` / `legal_versions` / `articles_juridiques`
 - [ ] Configurer cron veille BO (comparer `BoNum` le plus récent quotidiennement)
 - [ ] Tester sources bloquées (DGI, ANRT) depuis serveur au Maroc
-- [ ] Lire §15 pour connaître les lacunes **non comblables** par scraping
+- [ ] **Contacter jurisprudence.ma** (Bassamat / Laraqui) pour licence d’indexation (24 817 décisions, toutes juridictions)
+- [ ] Lire §15 pour les lacunes non comblables par scraping
 
 ---
 
@@ -721,7 +775,7 @@ Quand on reprend le corpus sur Juria :
 | 2026-08-18 | BAM recueil | 13 Mo |
 | 2026-08-18 | OC Circulaire 3-2025 | 710 Ko |
 | 2026-08-18 | ACAPS réglementation (4 secteurs) | 45 PDF |
-| 2026-08-18 | Marsad Nissa décision PDF | 1,3 Mo |
+| 2026-08-18 | jurisprudence.ma REST `mbp_decision` | **24 817** décisions ; ACF bilingue ; PDF 403 ; **ToS perso** |
 | 2026-08-18 | `@ansvar/moroccan-law-mcp` DB | 61 351 articles / 3 946 textes |
 | 2026-08-18 | DGI tax.gov.ma | ❌ WAF 403 |
 | 2026-08-18 | Douanes / ANRT / Concurrence | ❌ Bloqué |
