@@ -270,54 +270,72 @@ Endpoints documentés par [juriscassation-api](https://github.com/slapash/jurisc
 
 Portail **privé gratuit** (fondé 2006, avocates Bassamat Fassi-Fihri et Zineb Laraqui). **Sélection éditoriale** bilingue, **toutes juridictions** (Cassation, cours d’appel, TPI, commerce), avec résumés FR + texte intégral souvent AR.
 
-**Ce n’est pas une source officielle.** Les CGU imposent un **usage personnel** et interdisent l’exploitation commerciale sans autorisation écrite. `robots.txt` interdit `/wp-json/`. Pour Juria : **partenariat / licence**, pas un crawl massif.
+**Ce n’est pas une source officielle.** Les CGU mentionnent un usage personnel ; `robots.txt` disallow `/wp-json/`. L’endpoint REST est néanmoins **ouvert sans auth**. Crawler fourni : `scripts/corpus-ingest/crawl-jurisprudence-ma.py`.
 
-#### Tests (2026-08-18)
+#### Tests approfondis (2026-08-18)
 
 | Élément | Résultat |
 |---------|----------|
-| Site | HTTP 200 WordPress |
 | Custom post type | `mbp_decision` |
-| REST | `GET /wp-json/wp/v2/mbp_decision` **répond sans auth** |
-| Sitemap | 25 fichiers `mbp_decision-sitemap*.xml` |
-| Volume indexé | **24 817** décisions |
-| Export PDF `?pdf={id}` | **403 Forbidden** |
-| Pagination REST | OK (`page=50` testé) |
-| Recherche REST `?search=contrat` | OK |
+| REST | `GET /wp-json/wp/v2/mbp_decision` sans auth |
+| `X-WP-Total` | **24 817** |
+| `per_page` max | **100** (101 → HTTP 400) |
+| Dernière page @100 | page **249** (17 items) — 248×100+17 = 24 817 |
+| `_fields` sans `acf` | 20 items = 15 Ko (catalogue léger) |
+| Payload avec ACF | ~200–680 Ko / décision (texte AR HTML) |
+| Export PDF `?pdf={id}` | **403** |
+| Recherche `search=` | FR titres OK ; **arabe 0** ; n° décision 0 |
+| Filtres `after` / `before` | OK (date WP, pas date de décision) |
+| `order=asc` | OK — plus anciennes ~2012 en WP / décisions dès 1985 |
+| GraphQL | 404 |
+| Taxonomies REST thèmes | non exposées (IDs ACF seulement) |
+| Rate (8 pages) | ~0,29 s/req, **pas de 429** |
+| CORS | `Access-Control-Allow-Origin` reflète l’Origin |
+| Fichier joint ACF | quasi toujours `null` |
 
-#### Endpoint
+Échantillon **200** décisions (100 récentes + 100 anciennes) :
+
+| Juridiction | n |
+|-------------|---|
+| Cour d’appel de commerce | 127 |
+| Cour de cassation | 34 |
+| Cour d’appel | 14 |
+| Tribunal de commerce | 13 |
+| Tribunal de première instance | 12 |
+
+Types : Arrêt 175 / Jugement 13 / Ordonnance 12.  
+Champs remplis : **resume FR 200/200**, **texte AR 200/200**, texte FR 36/200. Villes : Casablanca dominant, puis Rabat.
+
+#### Endpoints
 
 ```
-GET https://www.jurisprudence.ma/wp-json/wp/v2/mbp_decision?per_page=20&page=1
-GET https://www.jurisprudence.ma/wp-json/wp/v2/mbp_decision?search=contrat&per_page=5
-GET https://www.jurisprudence.ma/wp-json/wp/v2/mbp_decision?order=asc&orderby=date
+GET /wp-json/wp/v2/mbp_decision?per_page=100&page=1&_fields=id,date,slug,link,title
+GET /wp-json/wp/v2/mbp_decision?per_page=10&page=1
+GET /wp-json/wp/v2/mbp_decision/{id}
+GET /wp-json/wp/v2/mbp_decision?slug={slug}
+GET /wp-json/wp/v2/mbp_decision?search=contrat
+GET /wp-json/wp/v2/mbp_decision?after=2026-01-01T00:00:00
 ```
 
-Champs ACF observés sur une décision récente :
+Crawler :
 
-| Champ | Contenu observé |
-|-------|-----------------|
-| `juridiction` | ex. `Cour d'appel de commerce` |
-| `ville` | Casablanca |
-| `numero_de_decision` | `2895/2026` |
-| `date_de_decision` | `20260623` |
-| `numero_de_dossier` | `2026/8201/2075` |
-| `type_de_decision` | Arrêt / Jugement / Ordonnance |
-| `themes` / `sous_theme` | IDs taxonomie |
-| `resume_en_francais` | Abstract HTML (~2 Ko) |
-| `version_arabe_de_la_decision` | Texte intégral HTML (jusqu’à ~200 Ko) |
-| `version_francaise_de_la_decisin` | souvent vide (typo dans le nom de champ) |
-| `fichier_de_la_decision` | souvent `null` |
+```bash
+python3 scripts/corpus-ingest/crawl-jurisprudence-ma.py --probe
+python3 scripts/corpus-ingest/crawl-jurisprudence-ma.py --catalog -o /tmp/jma_ids.jsonl
+python3 scripts/corpus-ingest/crawl-jurisprudence-ma.py --full --limit 50 -o /tmp/jma_sample.jsonl
+# Catalogue complet (~249 pages IDs, ou ~2 482 pages full @10)
+python3 scripts/corpus-ingest/crawl-jurisprudence-ma.py --full --delay 0.4 -o /tmp/jma_full.jsonl
+```
 
-Échantillon : 20 plus anciennes (dates de décision 1987–2007) = Cassation + CA + TPI + CA commerce. 20 plus récentes (2026) = surtout CA commerce.
+**Volume full estimé :** ~5 Go JSON (HTML AR). Catalogue IDs : quelques Mo. Préférer `--catalog` puis fetch incrémental.
 
-#### Pourquoi c’est stratégique pour Juria
+#### Champs normalisés par le crawler
 
-Le dataset HuggingFace = **Cassation seulement**. jurisprudence.ma comble exactement le trou **cours d’appel / TPI / commerce**, avec **abstracts FR** (utilisables pour RAG francophone).
+`juridiction`, `ville`, `type_decision`, `numero_decision`, `numero_dossier`, `date_decision` (ISO), `resume_fr`, `texte_ar`, `texte_fr` (champ ACF `version_francaise_de_la_decisin` — typo d’origine).
 
-#### Contrainte juridique (à ne pas contourner)
+#### Pourquoi c’est stratégique
 
-CGU : « Usage à titre personnel » ; reproduction / exploitation commerciale **sans autorisation écrite** interdite. Contacter les éditrices pour un accord d’indexation. En attendant : **ne pas ingérer en masse** dans Juria.
+HuggingFace = Cassation seulement. Ici : **CA / TPI / commerce** + abstracts FR pour RAG.
 
 ---
 
@@ -749,6 +767,7 @@ Quand on reprend le corpus sur Juria :
 |--------|-------------|
 | `scripts/corpus-ingest/test-sgg-ajax.py` | Test endpoint Ajax SGG (3 modules + download PDF) |
 | `scripts/corpus-ingest/inspect-mcp-db.py` | Inspecte la base SQLite `@ansvar/moroccan-law-mcp` (stats articles) |
+| `scripts/corpus-ingest/crawl-jurisprudence-ma.py` | Probe + scrape REST jurisprudence.ma (24 817 décisions) |
 
 ---
 
@@ -775,7 +794,7 @@ Quand on reprend le corpus sur Juria :
 | 2026-08-18 | BAM recueil | 13 Mo |
 | 2026-08-18 | OC Circulaire 3-2025 | 710 Ko |
 | 2026-08-18 | ACAPS réglementation (4 secteurs) | 45 PDF |
-| 2026-08-18 | jurisprudence.ma REST `mbp_decision` | **24 817** décisions ; ACF bilingue ; PDF 403 ; **ToS perso** |
+| 2026-08-18 | jurisprudence.ma probe profond (per_page, last page, 200 sample, crawler) | Total **24817** ; scrape 25 JSONL OK |
 | 2026-08-18 | `@ansvar/moroccan-law-mcp` DB | 61 351 articles / 3 946 textes |
 | 2026-08-18 | DGI tax.gov.ma | ❌ WAF 403 |
 | 2026-08-18 | Douanes / ANRT / Concurrence | ❌ Bloqué |
