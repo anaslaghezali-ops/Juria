@@ -1,0 +1,30 @@
+# Corpus ingest — scripts d'acquisition
+
+Scripts pour construire et valider le corpus juridique marocain de Juria.
+
+**Documentation complète :** [`docs/CORPUS_MAROC_INGESTION.md`](../../docs/CORPUS_MAROC_INGESTION.md)
+
+## Scripts
+
+| Script | Description |
+|--------|-------------|
+| `test-sgg-ajax.py` | Valide l'endpoint Ajax SGG (BO FR/AR/ECI) avec token frais |
+
+## Usage rapide
+
+```bash
+# Test endpoint Ajax (sans téléchargement)
+python3 scripts/corpus-ingest/test-sgg-ajax.py
+
+# Test + téléchargement du dernier BO FR
+python3 scripts/corpus-ingest/test-sgg-ajax.py --download
+```
+
+## Prochaines étapes (à implémenter)
+
+- `crawl-adala.py` — parcours arbre `/fr/resources/*` + download PDF
+- `crawl-sgg-bo.py` — catalogue complet BO via Ajax + download batch
+- `import-cassation-hf.py` — import dataset HuggingFace en Supabase
+- `crawl-sectoriels.py` — AMMC, BAM, OC
+
+Voir la checklist dans `docs/CORPUS_MAROC_INGESTION.md`.
